@@ -35,12 +35,12 @@ class ImagePlotter:
                 should do that. Often the `invert` method of a `data_module.normalizer`.
             colormap: Which colormap to use to display images in `image_grid()`. Only used for
                 single-channel images.
-            tight_layout: If True, `image_grid()`use `plt.tight_layout()`.
+            tight_layout: If `True`, `image_grid()` uses `plt.tight_layout()`.
             writer: Optional Tensorboard writer. If given, `image_grid()` writes to Tensorboard
-                using the title as tag.  
-                NOTE if this is not `None`, `image_grid()` must *always* receive `epoch_ind`!
+                using the title as tag.
         """
-        self.image_size = image_size
+        # TODO type check may be brittle
+        self.image_size = image_size if isinstance(image_size, Iterable) else (image_size, image_size)
         self.transform = transform
         self.colormap = colormap
         self.tight_layout = tight_layout
@@ -68,10 +68,10 @@ class ImagePlotter:
             n_cols: Will plot this many columns of examples. Defaults to `n_rows`.
             subtitles: If given, should be an iterable of strings of the same length as `images`.
                 Each string will be used as title for the respective image's subplot.
-            epoch_ind: MUST be given if the instance has a `writer`. Used to supply the time step to
-                save the figure to.
-            suppress_plots: If `True`, the plot is not shown and also NOT closed, unless `writer` is
-                also given. Presumably, you want to do something else with the plot, instead. So
+            epoch_ind: Should be given if the instance has a `writer`. Used to supply the time step
+                to save the figure to. If not given, nothing will be written.
+            suppress_plots: If `True`, the plot is not shown and also NOT closed, unless the object
+                has a `writer`. Presumably, you want to do something else with the plot, instead. So
                 make sure you are closing the plot later!
 
         Returns:
@@ -91,7 +91,7 @@ class ImagePlotter:
             raise ValueError(f"Got {images.shape[0]} images, but only {len(subtitles)} subtitles.")
 
         images = self.to_display(images)
-        figure_size = (self.image_size * n_cols, self.image_size * n_rows)
+        figure_size = (self.image_size[0] * n_cols, self.image_size[1] * n_rows)
 
         figure = plt.figure(figsize=figure_size)
         for ind, image in enumerate(images):

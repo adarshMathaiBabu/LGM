@@ -78,7 +78,9 @@ class ImageDataModule(LightningDataModule):
                     > Take the last five folders, i.e. named `'65000'` to `'69000'`.
                     > Put them in a separate directory `flickr_test`.
                     > Rename the other folder (originally `thumbnails128x128`) to `flickr_train`.  
-                  This gives us around 5000 test images and 60000 training images.  
+                  This gives us around 5000 test images and 60000 training images. You can also
+                  download it from the OVGU cloud here: https://cloud.ovgu.de/s/f2E5PB9toXPDMcT
+                  That version is already split the way we propose above.  
                   Also NOTE, the dataset will return labels as they are inferred by the folder
                   names. But these are meaningless! This dataset does not have labels.
                 - celeba: Faces, but FAMOUS. We crop to square images, as the original ones are not.
