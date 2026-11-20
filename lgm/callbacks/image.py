@@ -200,6 +200,73 @@ class GenerationLogging(ImageGrid):
         self.save_figure(figure, trainer, epoch)
 
 
+class ClassificationLogging(ImageGrid):
+    """Regularly creates plots for classification results.
+    
+    Intended for classifiers trained for evaluation with FID etc. Since you'll probably want to use
+    the checkpoints we provide, you most likely won't need this.  
+    Figures are stored in Tensorboard as well as saved directly to disk (log directory) for
+    convenience. 
+    """
+    name: ClassVar[str] = "classifications"
+    
+    @override
+    def __init__(self,
+                 config: GridConfig):
+        super().__init__(config)
+        self.examples = None
+        self.example_labels = None
+
+    @override
+    def on_train_epoch_start(self,
+                             trainer: Trainer,
+                             pl_module: LightningModule):
+        """Called at the start of each epoch. Compute classifications and store them.
+        
+        We use on_train_epoch_start mainly for consistency with `ReconstructionLogging` and
+        `ClassificationLogging`.
+
+        We grab the first batch of the validation dataloader to have some inputs to classify. The
+        same batch is used throughout.
+        """
+        epoch = trainer.current_epoch
+        if epoch % self.every_n_epochs != 0 or not trainer.is_global_zero:
+            return
+
+        if trainer.is_global_zero and self.examples is None:
+            batch, labels  = next(iter(trainer.datamodule.val_dataloader()))
+            self.examples = batch[:self.n_rows**2].to(pl_module.device)
+            self.example_labels = labels[:self.n_rows**2]
+            self.denormalize = trainer.datamodule.normalizer.invert
+
+        # must make sure to go into eval mode and then back to training if we were in there
+        was_training = pl_module.training
+        pl_module.eval()
+        with torch.inference_mode():
+            probabilities = torch.softmax(pl_module(self.examples), dim=1).cpu()
+        if was_training:
+            pl_module.train()
+
+        predictions = probabilities.argmax(axis=1)
+        classes = trainer.datamodule.class_names
+
+        subtitles = []
+        for ind in range(self.examples.shape[0]):
+            pred_here = predictions[ind]
+            prob_here = probabilities[ind, pred_here].item()
+            true_here = self.example_labels[ind]
+            subtitles.append(f"true: {classes[true_here]} pred: {classes[pred_here]}\n"
+                             f"prob: {prob_here:.3f}")
+
+        figure = self.plotter.image_grid(self.examples,
+                                         title="Classification Examples",
+                                         n_rows=self.n_rows,
+                                         subtitles=subtitles,
+                                         epoch_ind=epoch,
+                                         suppress_plots=True)
+        self.save_figure(figure, trainer, epoch)
+
+
 @dataclass(frozen=True)
 class GridConfig:
     """Bundles parameters for `ImageGrid` callbacks.

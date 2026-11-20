@@ -45,6 +45,12 @@ trainer:
         filename: "{epoch}"
         every_n_epochs: 1
         save_last: true
+    - class_path: lgm.callbacks.GenerativeMetrics
+      init_args:
+        extractor_path: "features/fashion.ckpt"
+        every_n_epochs: 10
+        inception_score: true
+        n_samples: 10000
   
   fast_dev_run: false
   # CRITICAL how long to train!

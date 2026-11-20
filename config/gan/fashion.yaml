@@ -12,7 +12,7 @@ trainer:
     # you can also overwrite the "version:" field if you don't like the default numbering
     init_args:
       save_dir: "lightning_logs/gan/fashion"
-      name: "baseline"
+      name: "improved"
       default_hp_metric: false
 
   # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
@@ -20,6 +20,7 @@ trainer:
     - lgm.callbacks.FitInfo
     - lgm.callbacks.HyperParamLogger
     - lightning.pytorch.callbacks.LearningRateMonitor
+    - lgm.callbacks.EMAModel
     - class_path: lightning.pytorch.callbacks.ModelSummary
       init_args:
         max_depth: 2
@@ -33,6 +34,12 @@ trainer:
         filename: "{epoch}"
         every_n_epochs: 1
         save_last: true
+    - class_path: lgm.callbacks.GenerativeMetrics
+      init_args:
+        extractor_path: "~/jens/gen26/private/lightning_logs/classifier/fashion/baseline/version_0/checkpoints/best.ckpt"
+        every_n_epochs: 10
+        inception_score: true
+        n_samples: 10000
   
   fast_dev_run: false
   # CRITICAL how long to train!
@@ -77,8 +84,8 @@ trainer:
 model:
   class_path: lgm.models.gan.GANTrainingModuleParallel
   init_args:
-    d_loss_fn: torch.nn.BCEWithLogitsLoss
-    feature_matching: 0
+    d_loss_fn: torch.nn.MSELoss
+    feature_matching: 10
     # CRITICAL actual model architecture is here
     model:
       class_path: lgm.models.gan.GAN
@@ -86,14 +93,15 @@ model:
         discriminator:
           class_path: lgm.models.gan.Discriminator
           init_args:
+            sd_layer: true
             config:
               input_shape: [1, 32, 32]
               out_dim: 1
               head_style: "pool-fc"
               return_all: true
               body_config:
-                blocks_per_level: [2, 2, 1, 1]
-                level_filters: [32, 64, 128, 256]
+                blocks_per_level: [2, 2, 1]
+                level_filters: [32, 64, 128]
               block_config:
                 norm: "group"
                 norm_groups: 16
@@ -120,13 +128,12 @@ model:
       optimizer: 
         class_path: lgm.optimizers.AdamWConfig
         init_args:
-          lr: 0.001
-          betas: [0.9, 0.999]
+          lr: 0.0002
+          betas: [0.5, 0.999]
           weight_decay: 0.0
       scheduler: lgm.optimizers.CosineWarmupConfig
 
 # CRITICAL dataset and loader parameters
-# just like for regular autoencoders, we dequantize the data
 data:
   class_path: lgm.data.ImageDataModule
   init_args:
