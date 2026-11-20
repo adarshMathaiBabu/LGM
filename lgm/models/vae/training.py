@@ -6,7 +6,7 @@ import torch
 
 from lgm.models.autoencoder.training import AETrainingModuleBase
 from lgm.optimizers import OptimizationConfig
-from lgm.types import DataBatchFloat, LabelBatch, ScalarFloat
+from lgm.types import DataBatchFloat, LabelBatch, ScalarFloat, VectorBatchIndex
 from lgm.utils import rescale_likelihood
 from .model import VAE
 
@@ -58,6 +58,14 @@ class VAETrainingModule(AETrainingModuleBase[VAE]):
         self.samples_per_q = samples_per_q
 
     @override
+    def forward(self,
+                inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None,
+                map_to_expected: bool = False) -> DataBatchFloat:
+        """Forward method with additional expected value toggle. See `Autoencoder.forward()`."""
+        return self.model(inputs, conditioning=conditioning, map_to_expected=map_to_expected)
+
+    @override
     def core_step(self,
                   tag: Literal["train", "val", "test"],
                   batch: tuple[DataBatchFloat, LabelBatch],
@@ -70,15 +78,17 @@ class VAETrainingModule(AETrainingModuleBase[VAE]):
         Returns:
             Scalar loss for the batch -- reconstruction loss plus weighted KL-divergence.
         """
-        input_batch, _ = batch
-        parameters = self.model.encoding_parameters(input_batch)
+        input_batch, label_batch = batch
+        if not self.model.is_conditional:
+            label_batch = None
+        parameters = self.model.encoding_parameters(input_batch, conditioning=label_batch)
         output_batch = self.model.decoder(
-            self.model.posterior.reparameterized_sample(parameters, self.samples_per_q))
+            self.model.posterior.reparameterized_sample(parameters, self.samples_per_q),
+            conditioning=label_batch)
 
         if self.samples_per_q > 1:
             # replicate target data, since we get multiple reconstructions for each input
             input_batch = torch.repeat_interleave(input_batch, self.samples_per_q, dim=0)
-
         reconstruction_loss = self.reconstruction_loss_fn(output_batch, input_batch)
         kl_loss = self.model.kl_divergence(parameters, self.samples_per_q)
         full_loss = reconstruction_loss + self.beta * kl_loss
@@ -101,7 +111,8 @@ class VAETrainingModule(AETrainingModuleBase[VAE]):
 
     @override
     def generate(self,
-                 n_samples: int) -> DataBatchFloat:
+                 n_samples: int | None = None,
+                 conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
         # must override this since we are inheriting from autoencoder, and that one overrides it to
         # be non-functional.
-        return self.model.generate(n_samples)
+        return self.model.generate(n_samples=n_samples, conditioning=conditioning)

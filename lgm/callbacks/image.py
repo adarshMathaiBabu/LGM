@@ -79,11 +79,14 @@ class ReconstructionLogging(ImageGrid):
 
     @override
     def __init__(self,
-                 config: GridConfig):
+                 config: GridConfig,
+                 conditional: bool = False):
         """Configure the callback.
 
         Parameters:
             config: `GridConfig` instance. Note that `n_rows` must be even!
+            conditional: If `True`, assumes conditional model, meaning that labels will be handed
+                to the model call!
 
         Raises:
             ValueError: If `grid_config.n_rows` is not even.
@@ -91,6 +94,7 @@ class ReconstructionLogging(ImageGrid):
         if config.n_rows % 2:
             raise ValueError(f"n_rows must be even, but got {config.n_rows}.")
         super().__init__(config)
+        self.conditional = conditional
         self.examples = None
 
     @override
@@ -111,14 +115,18 @@ class ReconstructionLogging(ImageGrid):
             return
 
         if trainer.is_global_zero and self.examples is None:
-            batch, _  = next(iter(trainer.datamodule.val_dataloader()))
+            batch, labels  = next(iter(trainer.datamodule.val_dataloader()))
             self.examples = batch[:self.n_rows**2 // 2].to(pl_module.device)
+            self.labels = labels[:self.n_rows**2 // 2].to(pl_module.device)
 
         # must make sure to go into eval mode and then back to training if we were in there
         was_training = pl_module.training
         pl_module.eval()
         with torch.inference_mode():
-            reconstructions = pl_module(self.examples, map_to_expected=True)
+            if self.conditional:
+                reconstructions = pl_module(self.examples, conditioning=self.labels, map_to_expected=True)
+            else:
+                reconstructions = pl_module(self.examples, map_to_expected=True)
         if was_training:
             pl_module.train()
 
@@ -149,16 +157,20 @@ class GenerationLogging(ImageGrid):
     @override
     def __init__(self,
                  config: GridConfig,
+                 conditional: bool = False,
                  seed: int | None = None):
         """Configure the callback.
 
         Parameters:
             config: `GridConfig` instance.
+            conditional: If `True`, assumes conditional model, meaning that labels will be handed
+                to the model call!
             seed: If given, always use this seed for generations. This allows to see how generations
                 for the same seed proceed over time.
         """
         super().__init__(config)
         self.seed = seed
+        self.conditional = conditional
 
     @override
     def on_train_epoch_start(self,
@@ -185,7 +197,17 @@ class GenerationLogging(ImageGrid):
             torch.manual_seed(self.seed)
 
         with torch.inference_mode():
-            generated = pl_module.generate(n_samples=n_samples)
+            if self.conditional:
+                n_classes = trainer.datamodule.n_classes
+                n_per_class = n_samples // n_classes
+                labels = torch.repeat_interleave(torch.arange(0, n_classes), repeats=n_per_class)
+                labels = torch.nn.functional.pad(labels,
+                                                 pad=(0, n_samples - n_classes * n_per_class),
+                                                 mode="constant",
+                                                 value=n_classes - 1)
+                generated = pl_module.generate(conditioning=labels)
+            else:
+                generated = pl_module.generate(n_samples=n_samples)
         if self.seed is not None:
             torch.set_rng_state(rng_state)
             torch.cuda.set_rng_state(cuda_state)

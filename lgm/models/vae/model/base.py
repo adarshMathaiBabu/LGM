@@ -11,10 +11,10 @@ from typing import ClassVar, override
 import torch
 from torch.distributions import Distribution
 
-from lgm.layers import EncoderDecoderConfig
+from lgm.layers import ClassEmbedding, EncoderDecoderConfig
 from lgm.models.autoencoder import Autoencoder, Likelihood
 from lgm.ops import sum_except
-from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat
+from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchIndex
 
 
 class VAE(Autoencoder):
@@ -24,6 +24,7 @@ class VAE(Autoencoder):
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
                  posterior: PosteriorFamily,
+                 conditioning_net: ClassEmbedding | None = None,
                  prior: Distribution | None = None):
         """Configure the module.
 
@@ -31,6 +32,7 @@ class VAE(Autoencoder):
             posterior: Represents the family for the posterior distribution. We cannot create a
                 single `Distribution` instance here, as the parameters depend dynamically on the
                 encoder outputs.
+            conditioning_net: `ClassEmbedding` instance that embeds class labels.
             prior: `torch.Distribution` instance representing `p(z)`, i.e. the prior distribution on
                 the latent space. If not given, will get it from the `posterior.get_prior()` method.
                 Note, this is expected to be a univariate distribution, e.g.
@@ -42,6 +44,7 @@ class VAE(Autoencoder):
         """
         super().__init__(likelihood=likelihood,
                          enc_dec_config=enc_dec_config,
+                         conditioning_net=conditioning_net,
                          latent_multiplier=posterior.n_parameters)
         if prior is None:
             prior = posterior.get_prior()
@@ -49,9 +52,12 @@ class VAE(Autoencoder):
         self.prior = prior
         self.prior_dim = self.decoder.latent_units
 
+        self.is_conditional = conditioning_net is not None
+
     @override
     def forward(self,
                 inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None,
                 map_to_expected: bool = False) -> DataBatchFloat:
         """Apply the VAE.
 
@@ -60,19 +66,22 @@ class VAE(Autoencoder):
         
         Parameters:
             inputs: Batch of inputs.
+            conditioning: Batch of labels to condition on.
             map_to_expected: If `True,` model outputs (distribution parameters) are mapped to
                 expected values. Only with this flag will you get "true" reconstructions.
 
         Returns:
             Reconstruction parameters or expected values, depending on `map_to_expected`.
         """
-        reconstructions = self.decoder(self.sample_codes(inputs))
+        reconstructions = self.decoder(self.sample_codes(inputs, conditioning=conditioning),
+                                       conditioning=conditioning)
         if map_to_expected:
             reconstructions = self.expected_value(reconstructions)
         return reconstructions
 
     def encoding_parameters(self,
-                            inputs: DataBatchFloat) -> tuple[TabularBatchFloat, ...]:
+                            inputs: DataBatchFloat,
+                            conditioning: VectorBatchIndex | None = None) -> tuple[TabularBatchFloat, ...]:
         """Get encoding distribution parameters and split into corresponding parts.
 
         The encoder is applied, returning *all* parameters for the posterior distributions at each
@@ -82,22 +91,25 @@ class VAE(Autoencoder):
         
         Paramters:
             inputs: Batch of data space inputs.
+            conditioning: Batch of labels to condition on.
 
         Returns:
             Tuple with one element per distribution parameter, each of shape
             `(batch, self.prior_dim)`.
         """
-        parameters = self.encoder(inputs)
+        parameters = self.encoder(inputs, conditioning=conditioning)
         split_parameters = torch.chunk(parameters, chunks=self.posterior.n_parameters, dim=1)
         return split_parameters
 
     def sample_codes(self,
-                     inputs: DataBatchFloat) -> TabularBatchFloat:
+                     inputs: DataBatchFloat,
+                     conditioning: VectorBatchIndex | None = None) -> TabularBatchFloat:
         """Shortcut for self.posterior.reparameterized_sample(self.encoding_parameters(inputs)).
         
         This combines getting posterior parameters (i.e. encoding) and sampling.
         """
-        return self.posterior.reparameterized_sample(self.encoding_parameters(inputs))
+        return self.posterior.reparameterized_sample(
+            self.encoding_parameters(inputs, conditioning=conditioning))
 
     def kl_divergence(self,
                       parameters: tuple[TabularBatchFloat, ...],
@@ -123,18 +135,32 @@ class VAE(Autoencoder):
                           - self.prior.log_prob(posterior_samples)).mean()
 
     def generate(self, 
-                 n_samples: int) -> DataBatchFloat:
+                 n_samples: int | None = None,
+                 conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
         """Generate data samples via decoding samples from latent prior.
         
         Parameters:
-            n_samples: Number of samples to generate.
+            n_samples: Number of samples to generate. Ignored if `conditioning` is given.
+            conditioning: Vector of conditioning information (labels). If not given, `n_samples`
+                must be given, and an appropriate amount of labels is randomly sampled.
 
         Returns:
             Batch of generated samples.
         """
+        if self.is_conditional and conditioning is None:
+            conditioning = torch.randint(0, self.decoder.conditioning_net.n_classes, size=(n_samples,))
+        elif self.is_conditional and n_samples is not None:
+            print("Warning! n_samples supplied to conditional model; argument will be ignored!")
+        elif not self.is_conditional and conditioning is not None:
+            print("Warning! conditioning supplied to unconditional model; argument will be ignored!")
+
         device = next(self.parameters()).device
-        codes = self.prior.sample((n_samples, self.prior_dim)).to(device)
-        return self.expected_value(self.decoder(codes))
+        if conditioning is not None:
+            conditioning = conditioning.to(device)
+            codes = torch.randn(conditioning.shape[0], self.prior_dim, device=device)
+        else:
+            codes = torch.randn(n_samples, self.prior_dim, device=device)
+        return self.expected_value(self.decoder(codes, conditioning=conditioning))
 
 
 class PosteriorFamily(ABC):

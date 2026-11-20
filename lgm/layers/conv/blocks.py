@@ -8,8 +8,9 @@ import torch
 from torch import nn
 
 from lgm.layers.generic import AttentionBlock
-from lgm.layers.norms import n_groups_convert, norm_selector
-from lgm.types import DataBatchFloat, DataFormat, ScalarFloat
+from lgm.layers.norms import is_norm, n_groups_convert, norm_selector
+from lgm.ops import spatial_broadcast_index
+from lgm.types import DataBatchFloat, DataFormat, ScalarFloat, TabularBatchFloat
 from .core import (DEFAULT_NORM, INTERPOLATION_MAP, DownsampleAA, SqueezeExcite, conv_nd,
                    dropout_nd, dwsconv_nd)
 
@@ -135,6 +136,18 @@ class ConvBlockPrenorm(nn.Module):
         else:
             self.squeeze_excite = nn.Identity()
 
+        if config.cond_dim:
+            # *2 because scale and shift. first norm operates on input_dim,
+            # others on bottleneck_filters
+            self.conditioning_layer = nn.Linear(
+                config.cond_dim,
+                2*input_dim + (config.n_layers - 1)*2*bottleneck_filters)
+            nn.init.zeros_(self.conditioning_layer.weight)
+            nn.init.zeros_(self.conditioning_layer.bias)
+        self.has_cond = config.cond_dim > 0
+        self.input_dim = input_dim
+        self.bottleneck_filters = bottleneck_filters
+
         if use_attention:
             # TODO vary number of heads
             norm_groups = n_groups_convert(config.norm_groups, bottleneck_filters)
@@ -166,7 +179,8 @@ class ConvBlockPrenorm(nn.Module):
     @override
     def forward(self,
                 inputs: DataBatchFloat,
-                skip_inputs: DataBatchFloat | None = None) -> DataBatchFloat:
+                skip_inputs: DataBatchFloat | None = None,
+                conditioning: TabularBatchFloat | None = None) -> DataBatchFloat:
         """Apply the block.
         
         This computes features, adds them to the input if residual connection is desired, and
@@ -177,12 +191,14 @@ class ConvBlockPrenorm(nn.Module):
             skip_inputs: Optional additional inputs that will be concatenated to `inputs`. Note that
                 they are NOT added to the outputs in case of residual connection. Block MUST be
                 configured with the correct `skip_dim`.
+            conditioning: Optional conditioning information for adaptive normalization. Block MUST
+                be configured with the correct `cond_dim`.
 
         Returns:
             Result of the block.
         """
         # TODO cleaner to separate attention away from residual block
-        features = self.residual_se(inputs, skip_inputs)
+        features = self.residual_se(inputs, skip_inputs, conditioning)
         if self.use_residual:
             return self.attention(self.residual_factor * (features + self.shortcut(inputs)))
         else:
@@ -190,7 +206,8 @@ class ConvBlockPrenorm(nn.Module):
 
     def residual_se(self,
                     inputs: DataBatchFloat,
-                    skip_inputs: DataBatchFloat | None = None) -> DataBatchFloat:
+                    skip_inputs: DataBatchFloat | None = None,
+                    conditioning: TabularBatchFloat | None = None) -> DataBatchFloat:
         """Computes features for `forward()`.
         
         Parameters:
@@ -200,10 +217,26 @@ class ConvBlockPrenorm(nn.Module):
             Transformed features.
         """
         full_inputs = torch.cat((inputs, skip_inputs), dim=1) if skip_inputs is not None else inputs
+        # TODO THIS SUCKS!!!
+        if self.has_cond:
+            broadcast = spatial_broadcast_index(inputs)
+            scales_shifts = self.conditioning_layer(conditioning)
+            scales_shifts = torch.split(
+                scales_shifts,
+                [self.input_dim]*2 + [self.bottleneck_filters]*2*(self.config.n_layers - 1),
+                dim=1)
             
         features = full_inputs
+        # TODO OH GOD PLEASE FIX THIS OH LORD
+        norms_seen = 0
         for layer in self.layers:
             features = layer(features)
+            if is_norm(layer) and self.has_cond:
+                scale = scales_shifts[2*norms_seen]
+                shift = scales_shifts[2*norms_seen + 1]
+                norms_seen += 1
+                features = ((1 + scale)[broadcast] * features
+                            + shift[broadcast])
         features = self.squeeze_excite(features)
         features = self.dropout(features)
         return features
@@ -271,6 +304,9 @@ class BlockConfig:
             `current_filters // reduction units`.
         se_bias: Pass a number `> 0` to bias the final SE layer (sigmoid output) towards 1, to let
             through more activation early during training.
+        cond_dim: If this block is used in a level that takes conditioning inputs (e.g. class
+            information for conditional generation, and/or time in diffusion models), this must be
+            the dimensionality of that input.
         dropout: Chance to randomly drop channels during training. Dropout is applied at the very
             end of each residual block, before the addition. NOT recommended if you are using
             `BatchNorm`, but should be ok to combine with other normalizations (e.g. `GroupNorm`).
@@ -294,6 +330,7 @@ class BlockConfig:
     se_reduction_factor: int | None = 8
     se_bias: float = 2.
 
+    cond_dim: int = 0
     dropout: float = 0.
 
     @override

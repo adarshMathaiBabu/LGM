@@ -110,4 +110,3 @@ class SDLayer(nn.Module):
         broadcast_shape[1] = 1
         broadcast = global_value * torch.ones(*broadcast_shape, device=inputs.device)
         return torch.cat([inputs, broadcast], dim=1)
-

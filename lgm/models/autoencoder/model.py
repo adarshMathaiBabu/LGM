@@ -1,7 +1,7 @@
 """This module implements the "core model" for an autoencoder."""
 from typing import override
 
-from lgm.layers import EncoderDecoder, EncoderDecoderConfig
+from lgm.layers import ClassEmbedding, EncoderDecoder, EncoderDecoderConfig
 from lgm.types import DataBatchFloat, TabularBatchFloat
 from .likelihoods import Likelihood
 
@@ -20,6 +20,7 @@ class Autoencoder(EncoderDecoder):
     def __init__(self,
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
+                 conditioning_net: ClassEmbedding | None = None,
                  latent_multiplier: int = 1):
         """Configure the module.
 
@@ -33,6 +34,7 @@ class Autoencoder(EncoderDecoder):
                 value. I haven't found a better way to do this that isn't overly complicated.
         """
         super().__init__(config=enc_dec_config,
+                         conditioning_net=conditioning_net,
                          latent_multiplier=latent_multiplier,
                          output_multiplier=likelihood.n_parameters)
         self.likelihood = likelihood

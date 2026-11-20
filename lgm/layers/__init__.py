@@ -19,6 +19,6 @@ Mish (my favorite :)): https://arxiv.org/abs/1908.08681
 from .conv import (BlockConfig, BodyConfig, CNNBody, CNNLevel, ConvBlockPrenorm, DownsampleAA,
                    SqueezeExcite, UpsampleAA, adaptive_avg_pool_nd, dropout_nd)
 from .generic import AttentionBlock, OneHot
-from .networks import (DecoderConfig, DecoderNet, DownCNN, EncoderConfig, EncoderDecoder,
-                       EncoderDecoderConfig, EncoderNet, UpCNN)
+from .networks import (ClassEmbedding, DecoderConfig, DecoderNet, DownCNN, EncoderConfig,
+                       EncoderDecoder, EncoderDecoderConfig, EncoderNet, UpCNN)
 from .norms import norm_selector

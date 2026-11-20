@@ -1,11 +1,9 @@
 """CNN "level" implementation. See `CNNLevel` class docs for more information."""
-from __future__ import annotations
-
 from typing import override
 
 from torch import nn
 
-from lgm.types import DataBatchFloat
+from lgm.types import DataBatchFloat, TabularBatchFloat
 from .blocks import BlockConfig, ConvBlockPrenorm
 from .core import INTERPOLATION_MAP, UpsampleAA
 
@@ -78,7 +76,8 @@ class CNNLevel(nn.Module):
     @override
     def forward(self,
                 inputs: DataBatchFloat,
-                skip_inputs: list[DataBatchFloat] | None = None)\
+                skip_inputs: list[DataBatchFloat] | None = None,
+                conditioning: TabularBatchFloat | None = None)\
                     -> DataBatchFloat | tuple[DataBatchFloat, list[DataBatchFloat]]:
         """Compute level outputs.
         
@@ -99,7 +98,9 @@ class CNNLevel(nn.Module):
             all_level_outputs = []
         for ind, block in enumerate(self.blocks):
             skip_input = None if skip_inputs is None else skip_inputs[ind]
-            outputs = block(outputs, skip_inputs=skip_input)
+            outputs = block(outputs,
+                            skip_inputs=skip_input,
+                            conditioning=conditioning)
             if self.return_all:
                 all_level_outputs.append(outputs)
             

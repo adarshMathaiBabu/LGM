@@ -121,7 +121,8 @@ class CNNBody(nn.Module):
     @override
     def forward(self,
                 inputs: DataBatchFloat,
-                skip_inputs: list[list[DataBatchFloat]] | None = None)\
+                skip_inputs: list[list[DataBatchFloat]] | None = None,
+                conditioning: TabularBatchFloat | None = None)\
                     -> DataBatchFloat | tuple[DataBatchFloat, list[list[DataBatchFloat]]]:
         """Apply the body.
         
@@ -130,6 +131,8 @@ class CNNBody(nn.Module):
             skip_inputs: Optional list of additional inputs to each level. If given, must be one per
                 level, each of which also must receive a list. Blocks MUST be configured with the
                 correct `skip_dim`.
+            conditioning: Optional conditioning information passed to each block. Blocks MUST be
+                configured with the correct `cond_dim`.
 
         Returns:
             Either just the output features, or, if `return_all` is `True`, a tuple of output
@@ -144,10 +147,14 @@ class CNNBody(nn.Module):
             level_inputs = outputs  # save for residual
 
             if self.return_all:
-                outputs, all_block_outputs = level(outputs, skip_inputs=skip_input)
+                outputs, all_block_outputs = level(outputs,
+                                                   skip_inputs=skip_input,
+                                                   conditioning=conditioning)
                 all_level_outputs.append(all_block_outputs)
             else:
-                outputs = level(outputs, skip_inputs=skip_input)
+                outputs = level(outputs,
+                                skip_inputs=skip_input,
+                                conditioning=conditioning)
 
             if self.interpolators is not None:
                 outputs = self.residual_factor * (outputs + self.interpolators[ind](level_inputs))

@@ -5,7 +5,7 @@ import torch
 from torch import nn
 from torch.distributions import Distribution, Normal
 
-from lgm.layers import EncoderDecoderConfig
+from lgm.layers import ClassEmbedding, EncoderDecoderConfig
 from lgm.models.autoencoder import Likelihood
 from lgm.ops import sum_except
 from lgm.types import ScalarFloat, TabularBatchFloat
@@ -18,10 +18,12 @@ class VAEGauss(VAE):
     def __init__(self,
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
+                 conditioning_net: ClassEmbedding | None = None,
                  latent_zero_init: bool = False):
         """Configure the module.
 
         Parameters:
+            conditioning_net: `ClassEmbedding` instance that embeds class labels.
             latent_zero_init: If `True`, final weight layer of the encoder is initialized with 0
                               weights and bias. This causes means and log variances to be 0, leading
                               to perfect standard Gaussian posteriors at initialization. This can
@@ -30,6 +32,7 @@ class VAEGauss(VAE):
         """
         super().__init__(likelihood=likelihood,
                          enc_dec_config=enc_dec_config,
+                         conditioning_net=conditioning_net,
                          posterior=GaussianPosterior())
 
         if latent_zero_init:

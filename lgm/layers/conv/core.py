@@ -1,6 +1,4 @@
 """Core computations such as convolutions or pooling."""
-from __future__ import annotations
-
 from typing import override
 
 import torch

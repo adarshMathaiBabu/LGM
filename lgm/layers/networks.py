@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from lgm.types import DataBatchFloat, ScalarFloat
+from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchIndex
 from .conv import (INTERPOLATION_MAP, BlockConfig, BodyConfig, CNNBody, DownsampleAA, UpsampleAA,
                    adaptive_avg_pool_nd, conv_nd)
 from .generic import SDLayer
@@ -80,7 +80,9 @@ class DownCNN(nn.Module):
 
     @override
     def forward(self,
-                inputs: DataBatchFloat) -> DataBatchFloat | tuple[DataBatchFloat, list[list[DataBatchFloat]]]:
+                inputs: DataBatchFloat,
+                conditioning: TabularBatchFloat | None = None)\
+                    -> DataBatchFloat | tuple[DataBatchFloat, list[list[DataBatchFloat]]]:
         if self.input_skips:
             skip_inputs = [None]
             downsampled_inputs = inputs
@@ -92,7 +94,7 @@ class DownCNN(nn.Module):
                 skip_inputs[-1] += [None] * (n_blocks - 1)
         else:
             skip_inputs = None
-        return self.body(self.root(inputs), skip_inputs=skip_inputs)
+        return self.body(self.root(inputs), skip_inputs=skip_inputs, conditioning=conditioning)
 
 
 class UpCNN(nn.Module):
@@ -156,11 +158,13 @@ class UpCNN(nn.Module):
 
     @override
     def forward(self,
-                inputs: DataBatchFloat) -> DataBatchFloat:
+                inputs: DataBatchFloat,
+                skip_inputs: list[list[DataBatchFloat]] | None = None,
+                conditioning: TabularBatchFloat | None = None) -> DataBatchFloat:
         if not self.output_skips:
-            return self.head(self.body(inputs))
+            return self.head(self.body(inputs, skip_inputs=skip_inputs, conditioning=conditioning))
         # else
-        _, all_outputs = self.body(inputs)
+        _, all_outputs = self.body(inputs, skip_inputs=skip_inputs, conditioning=conditioning)
         level_outputs = [outputs[-1] for outputs in all_outputs]
 
         rgb_full = 0.
@@ -180,11 +184,14 @@ class EncoderNet(nn.Module):
     @override
     def __init__(self,
                  config: EncoderConfig,
+                 conditioning_net: ClassEmbedding | None = None,
                  sd_layer: bool = False):
         """Configure and build the network.
 
         Parameters:
             config: `EncoderConfig` for the network.
+            conditioning_net: Optional network that embeds conditioning information, which is then
+                passed to the CNN.
             sd_layer: If `True`, add a "Standard deviation layer" as proposed for Progressive
                 Growing GAN right at the start of the head. Should NOT be used for anything except
                 GAN discriminators, as it adds dependencies between different batch elements.
@@ -196,6 +203,15 @@ class EncoderNet(nn.Module):
         self.return_all = config.return_all
         body_config = config.body_config
         block_config = config.block_config
+
+        if conditioning_net is not None:
+            block_config = replace(block_config,
+                                   cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
+            self.n_classes = conditioning_net.n_classes
+        else:
+            self.n_classes = None
+        self.conditioning_net = conditioning_net
+        self.is_conditional = conditioning_net is not None
 
         self.cnn = DownCNN(input_channels=config.input_shape[0],
                            body_config=config.body_config,
@@ -242,8 +258,13 @@ class EncoderNet(nn.Module):
 
     @override
     def forward(self,
-                inputs: DataBatchFloat) -> DataBatchFloat | tuple[DataBatchFloat, list[list[DataBatchFloat]]]:
-       hidden_out = self.cnn(inputs)
+                inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None)\
+                    -> DataBatchFloat | tuple[DataBatchFloat, list[list[DataBatchFloat]]]:
+       if self.is_conditional:
+            conditioning = self.conditioning_net(conditioning)
+
+       hidden_out = self.cnn(inputs, conditioning=conditioning)
        if self.return_all:
            final_out, all_outputs = hidden_out
            return self.head(final_out), all_outputs
@@ -259,11 +280,14 @@ class DecoderNet(nn.Module):
     """
     @override
     def __init__(self,
-                 config: DecoderConfig):
+                 config: DecoderConfig,
+                 conditioning_net: ClassEmbedding | None = None):
         """Configure and build the network.
 
         Parameters:
             config: `DecoderConfig` for the network.
+            conditioning_net: Optional network that embeds conditioning information, which is then
+                passed to the CNN.
 
         Raises:
             ValueError: For invalid `root_style`.
@@ -271,6 +295,15 @@ class DecoderNet(nn.Module):
         super().__init__()
         body_config = config.body_config
         block_config = config.block_config
+
+        if conditioning_net is not None:
+            block_config = replace(block_config,
+                                   cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
+            self.n_classes = conditioning_net.n_classes
+        else:
+            self.n_classes = None
+        self.conditioning_net = conditioning_net
+        self.is_conditional = conditioning_net is not None
 
         self.cnn = UpCNN(output_channels=config.input_shape[0],
                          body_config=body_config,
@@ -304,8 +337,11 @@ class DecoderNet(nn.Module):
 
     @override
     def forward(self,
-                inputs: DataBatchFloat) -> DataBatchFloat:
-        return self.cnn(self.root(inputs))
+                inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
+        if self.is_conditional:
+            conditioning = self.conditioning_net(conditioning)
+        return self.cnn(self.root(inputs), conditioning=conditioning)
 
 
 class EncoderDecoder(nn.Module):
@@ -313,12 +349,15 @@ class EncoderDecoder(nn.Module):
     @override
     def __init__(self,
                  config: EncoderDecoderConfig,
+                 conditioning_net: ClassEmbedding | None = None,
                  latent_multiplier: int = 1,
                  output_multiplier: int = 1):
         """Configure and build the network.
 
         Parameters:
             config: `EncoderDecoderConfig` to configure the object.
+            conditioning_net: Optional network to embed class conditioning information. Pass `None`
+                if not needed.
             latent_multiplier: Encoder output dimensionality is multiplied by this value. This is
                 necessary for VAEs, where we often need multiple values for each latent dimension
                 distribution (e.g. mean and variance for Gaussians). Note that the decoder still
@@ -336,7 +375,8 @@ class EncoderDecoder(nn.Module):
                                    body_config=body_config,
                                    block_config=config.block_config,
                                    input_skips=config.input_skips)
-        self.encoder = EncoderNet(config=enc_config)
+        self.encoder = EncoderNet(config=enc_config,
+                                  conditioning_net=conditioning_net)
 
         body_config = replace(body_config,
                               blocks_per_level=list(reversed(body_config.blocks_per_level)),
@@ -350,15 +390,44 @@ class EncoderDecoder(nn.Module):
                                    body_config=body_config,
                                    block_config=config.block_config,
                                    output_skips=config.output_skips)
-        self.decoder = DecoderNet(config=dec_config)
+        self.decoder = DecoderNet(config=dec_config,
+                                  conditioning_net=conditioning_net)
 
         # required by some subclasses
         self.input_shape = config.input_shape
 
     @override
     def forward(self,
-                inputs: DataBatchFloat) -> DataBatchFloat:
-        return self.decoder(self.encoder(inputs))
+                inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
+        return self.decoder(self.encoder(inputs, conditioning), conditioning)
+
+
+class ClassEmbedding(nn.Module):
+    """Simple class embedding layer.
+    
+    Takes class indices and embeds them into vectors. Since further processing offers no additional
+    flexibility over direct embedding of indices, we leave it at that.
+    """
+    @override
+    def __init__(self,
+                 n_classes: int,
+                 embed_dim: int):
+        """Configure and build the network.
+
+        Parameters:
+            n_classes: Number of classes to embed.
+            embed_dim: Dimension to embed into.
+        """
+        super().__init__()
+        self.network = nn.Embedding(n_classes, embed_dim)
+        self.n_classes = n_classes
+        self.embed_dim = embed_dim
+
+    @override
+    def forward(self,
+                inputs: VectorBatchIndex) -> TabularBatchFloat:
+        return self.network(inputs)
 
 
 @dataclass(frozen=True)
