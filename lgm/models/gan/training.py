@@ -10,7 +10,7 @@ from lgm.data import UniformDequantize
 from lgm.models import TrainingModuleBase
 from lgm.optimizers import OptimizationConfig
 from lgm.types import DataBatchFloat, LabelBatch, ScalarFloat
-from .model import GAN
+from .model import Discriminator, GAN
 
 
 class GANTrainingModuleBase(TrainingModuleBase[GAN], ABC):
@@ -88,19 +88,35 @@ class GANTrainingModuleParallel(GANTrainingModuleBase):
     Still, there may be more complex consequences to this seemingly simple shift. In practice, we
     found both versions to perform similarly.
     """
-    @override
-    def core_step(self,
-                  tag: Literal["train", "val", "test"],
-                  batch: tuple[DataBatchFloat, LabelBatch],
-                  batch_index: int) -> tuple[ScalarFloat, ScalarFloat]:
-        input_batch, _ = batch
+    def core_step_generic(self,
+                          real_batch: DataBatchFloat,
+                          fake_batch: DataBatchFloat) -> tuple[dict[str, ScalarFloat],
+                                                                 ScalarFloat,
+                                                                 ScalarFloat]:
+        """Refactored for re-usability.
+        
+        Having a core step like this allows us to more easily integrate GAN losses into other models
+        without copy&pasting the same code.
 
-        generated_batch = self.generate(input_batch.shape[0])
-        generated_batch = self.dequantizer(generated_batch)
-        input_batch = self.dequantizer(input_batch)
+        Parameters:
+            real_batch: Batch of real data.
+            fake_batch: Batch of generated data.
 
-        batch_size = input_batch.shape[0]  # TODO separate real, fake batch size
-        full_batch = torch.cat((input_batch, generated_batch))
+        Returns:
+            Tuple of
+            - dict mapping metric names to values. This contains the component losses, i.e.
+              discriminator classification loss, generator classification loss, and feature matching
+              loss, if this one is used.
+            - discriminator loss
+            - full generator loss; this is either just the classification loss, or that plus the
+              scaled feature matching loss if the latter is used.
+
+            Since the discriminator usually doesn't have multiple components, returning it
+            separately from the metrics dict is technically superfluous, but this results in a more
+            consistent interface with the generator loss being returned, as well.
+        """
+        batch_size = real_batch.shape[0]  # TODO separate real, fake batch size
+        full_batch = torch.cat((real_batch, fake_batch))
         d_output, features = self.model.discriminator(full_batch)
 
         real_labels = (torch.ones(batch_size, *d_output.shape[1:], device=self.device)
@@ -127,9 +143,25 @@ class GANTrainingModuleParallel(GANTrainingModuleBase):
         else:
             generator_loss_full = g_loss
 
+        return metrics, d_loss, generator_loss_full
+
+    @override
+    def core_step(self,
+                  tag: Literal["train", "val", "test"],
+                  batch: tuple[DataBatchFloat, LabelBatch],
+                  batch_index: int) -> tuple[ScalarFloat, ScalarFloat]:
+        input_batch, _ = batch
+
+        generated_batch = self.generate(input_batch.shape[0])
+        generated_batch = self.dequantizer(generated_batch)
+        input_batch = self.dequantizer(input_batch)
+
+        metrics, d_loss, g_loss = self.core_step_generic(input_batch,
+                                                         generated_batch)
+
         self.log_metrics(tag, metrics)
 
-        return d_loss, generator_loss_full
+        return d_loss, g_loss
 
     @override
     def training_step(self,
