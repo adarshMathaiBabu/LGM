@@ -7,17 +7,13 @@ set -e
 DRIVE_ROOT="/content/drive/MyDrive/LGM/lightning_logs/vqgan/fashion"
 LOGGER_ARGS=()
 
-# Colab-only. On the course server this import fails and checkpoints stay local.
-if python3 -c "import google.colab" >/dev/null 2>&1; then
-    python3 - <<'PY'
-from google.colab import drive
-drive.mount("/content/drive")
-PY
+# Drive must already be mounted. This only chooses where checkpoints are written.
+if [ -d /content/drive/MyDrive ]; then
     mkdir -p "$DRIVE_ROOT"
     LOGGER_ARGS=(--trainer.logger.init_args.save_dir "$DRIVE_ROOT")
     echo "Checkpoints will be written to ${DRIVE_ROOT}"
 else
-    echo "Google Drive is not available. Checkpoints stay in lightning_logs/."
+    echo "Google Drive is not mounted. Checkpoints stay in lightning_logs/."
 fi
 
 CONFIGS=(
