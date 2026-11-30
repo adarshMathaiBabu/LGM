@@ -29,10 +29,11 @@ class VQVAE(Autoencoder):
     def forward(self,
                 inputs: DataBatchFloat,
                 map_to_expected: bool = False) -> DataBatchFloat:
-        raise NotImplementedError("Implement the forward step! This should consist of encoder, "
-            "quantizer and decoder. Also, we must take care to map the reconstructions back to the "
-            "data space properly. This will depend on the likelihood. Check autoencoder/vae "
-            "implementation on how this is usally done (map_to_expected)!")
+        quantized = self.quantizer(self.encoder(inputs))
+        reconstructions = self.decoder(quantized)
+        if map_to_expected:
+            reconstructions = self.expected_value(reconstructions)
+        return reconstructions
 
 
     def enquantize(self,

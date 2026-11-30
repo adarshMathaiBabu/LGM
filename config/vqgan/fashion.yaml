@@ -151,7 +151,7 @@ data:
   init_args:
     dataset: "fashion"
     batch_size: 128
-    num_workers: 12
+    num_workers: 2
     additional_transforms:
       - lgm.data.UniformDequantize
 

@@ -102,8 +102,15 @@ class VectorQuantizer(nn.Module):
         if not self.initialized:
             self.init_k_means(encodings_flat)
 
-        raise ValueError("Question! Check the squared_distances function. Can you describe how "
-            "this computes distances? It looks kinda weird...")
+        # raise ValueError("Question! Check the squared_distances function. Can you describe how "
+        #    "this computes distances? It looks kinda weird...")
+        """
+        Answer -: it takes input of two matrices i.e. all the encoding vectors of size(M, latent_dim) & 
+        codebook vectors of size(N, latent_dim) and returns a matrix of shape (M, N) where each element 
+        is the squared distance between the corresponding encoding and codebook vectors...
+        it uses the formula (a - b)**2 == a**2 - 2ab + b**2... where a is the encoding vector and 
+        b is the codebook vector.
+        """
         distances = squared_distances(encodings_flat, self.codebook)
         closest_indices = torch.argmin(distances, dim=1)
         closest_indices_image = closest_indices.view(-1, *encodings.shape[2:])
@@ -113,8 +120,17 @@ class VectorQuantizer(nn.Module):
         if self.training:
             self.update(encodings_flat, closest_indices)
 
+        """
         raise ValueError("Question! How do you think this achieves so-called straight-through "
             "estimation?")
+        Answer : the formula for ste = encodings + (quantized - encodings).detach() separates 
+        forwardpass values from backwardpass gradients... in the forward pass  values remains unchanged,
+         so encodings cancels out (encodings + quantized - encodings = quantized) and the decoder
+          receives the exact discrete codebook vectors. In the backward pass, .detach() cuts 
+          the autograd computation graph for (quantized - encodings)which causes it to treat 
+          that residual term as a constant with zero gradient. Differentiating ste with respect to 
+          encodings gives 1 which inturn copies the gradients from decoder to encoder
+        """
         ste = encodings + (quantized - encodings).detach()
         if return_indices:
             return ste, closest_indices_image
@@ -132,8 +148,17 @@ class VectorQuantizer(nn.Module):
             indices: **Flattened** codebook indices corresponding to `encodings_flat` -- must be a
                 vector with the same number of entries as the first dimension of `encodings_flat`.
         """
+        """
         raise ValueError("Question (somewhat advanced)! Can you describe in your own words what "
             "this function does?")
+
+        it updates the codebook vectors using the vectors from encodings we got .. in a batch we get a 
+        set of vectors and those vectors pick their nearest codebook vector..we add all the vectors which 
+        chose a particular codebook vector and also maintain the count of how many vectors picked a particular 
+        vector .. then with the help of EMA formula where we already have the previous values of n_averages and 
+        vector averages we update the codebook vectors giving gamma importance to previous values and 
+        (1-gamma) importance to new values...
+        """
         with torch.no_grad():
             flat_indices_oh = torch.nn.functional.one_hot(
                 indices_flat, num_classes=self.codebook_size).to(torch.float32)
@@ -154,7 +179,15 @@ class VectorQuantizer(nn.Module):
                      encodings_flat: TabularBatchFloat):
         """Initialize codebook through k-means clustering a batch of encoder outputs."""
         print("Initializing codebook with K-Means!")
+        """
         raise ValueError("Question! Why do you think this might be necessary?")
+
+        initially the codebook vectors are randomly initialised which causes the codebook vectors to be placed
+        far away from the encoding vectors during intial phase . it also causes that only few codebook vectors
+        are picked and rest will be unused..in EMA update also only few codebook vectors will be updated and
+         rest will be ignored (codebook collapse)..thats y we use k means clustering where we cluster on the 
+         encoding vectors and use the centroids of the clusters as the initial codebook vectors..
+        """
         mean_vectors, assignments = kmeans2(encodings_flat.detach().cpu().numpy().astype(np.float32),
                                             self.codebook_size,
                                             minit="points")
@@ -183,8 +216,15 @@ class VectorQuantizer(nn.Module):
             replacement_candidates: Batch of unquantized flattened encoder outputs. New values for
                 codebook entries that should be reset are randomly picked from these.
         """
+        """
         raise ValueError("Question! Why do we need this reset function? Why can't the model just "
                          "figure out that using more vectors is more good?")
+        answer : ema update only  updates the codebook vectors that has been picked by the encoding 
+        vectors.. rest of the codebook vectors are not updated.. also because of STE the codebook vectors 
+        are not updated in backward pass. we need to reset the vectors that are not used for a long time..
+        these vectors are replaced by vectors from encoding outputs from the current batch so they also are 
+        present near the current encoding batch vectors ...
+        """
 
         replacement_candidates = channels_first_to_last(replacement_candidates).reshape(-1, self.embedding_dim)
         reset_indices = torch.nonzero(self.n_averages < self.reset_threshold * self.reset_multiplier)[:, 0]

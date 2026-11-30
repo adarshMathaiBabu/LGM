@@ -1,0 +1,147 @@
+seed_everything: true
+trainer:
+  accelerator: auto
+  strategy: auto
+  devices: auto
+  num_nodes: 1
+  # CRITICAL here is where you set mixed precision!! try "16-mixed"
+  precision: "16-mixed"
+  logger:
+    class_path: lightning.pytorch.loggers.TensorBoardLogger
+    # Separate run name so this does not overwrite the no-GAN checkpoints.
+    init_args:
+      save_dir: "lightning_logs/vqgan/fashion"
+      name: "with_gan"
+      default_hp_metric: false
+
+  # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
+  callbacks:
+    - lgm.callbacks.FitInfo
+    - lgm.callbacks.HyperParamLogger
+    - lightning.pytorch.callbacks.LearningRateMonitor
+    - class_path: lightning.pytorch.callbacks.ModelSummary
+      init_args:
+        max_depth: 3
+    - class_path: lgm.callbacks.ReconstructionLogging
+      init_args:
+        config:
+          every_n_epochs: 10
+    - class_path: lgm.callbacks.BestCheckpoint
+      init_args: 
+        filename: "{epoch}"
+        every_n_epochs: 1
+        save_top_k: 1
+        save_last: true
+        monitor: "val_vqvae_loss"
+        mode: "min"
+    - class_path: lightning.pytorch.callbacks.ModelCheckpoint
+      init_args:
+        filename: "{epoch}"
+        every_n_epochs: 1
+        save_last: true
+  
+  fast_dev_run: false
+  # CRITICAL how long to train!
+  max_epochs: 100
+  min_epochs: null
+  min_steps: null
+  max_time: null
+  limit_train_batches: null
+  limit_val_batches: null
+  limit_test_batches: null
+  limit_predict_batches: null
+  overfit_batches: 0.0
+  val_check_interval: null
+  check_val_every_n_epoch: 1
+  num_sanity_val_steps: null
+  log_every_n_steps: 100
+  enable_checkpointing: null
+  enable_progress_bar: null
+  enable_model_summary: null
+  accumulate_grad_batches: 1
+  gradient_clip_val: null
+  gradient_clip_algorithm: null
+  deterministic: null
+  benchmark: true
+  inference_mode: true
+  use_distributed_sampler: true
+  profiler: null
+  detect_anomaly: false
+  barebones: false
+  plugins: null
+  sync_batchnorm: false
+  reload_dataloaders_every_n_epochs: 0
+  default_root_dir: null
+  enable_autolog_hparams: true
+  model_registry: null
+
+# Same FashionMNIST VQVAE as fashion.yaml, plus a PatchGAN.
+# Higher beta keeps the encoder committed to the codebook while the GAN loss is active.
+model:
+  class_path: lgm.models.vqgan.VQGANTrainingModule
+  init_args:
+    beta: 15.
+    scale_multiplier: 256
+    gan_loss_scale: 10.
+    feature_matching: 10.
+    model:
+      class_path: lgm.models.vqgan.VQGAN
+      init_args:
+        vqvae:
+          class_path: lgm.models.vqgan.VQVAE
+          init_args:
+            likelihood: 
+              class_path: lgm.models.autoencoder.likelihoods.LaplaceFixedScale
+              init_args:
+                scale: 1.
+            enc_dec_config:
+              input_shape: [1, 32, 32]
+              latent_dim: 32
+              style: "conv"
+              body_config:
+                blocks_per_level: [2, 2, 1]
+                level_filters: [32, 64, 128]
+            quantizer:
+              class_path: lgm.models.vqgan.VectorQuantizer
+              init_args:
+                embedding_dim: 32
+                codebook_size: 256
+                gamma: 0.99
+                reset_inform: true
+        discriminator:
+          class_path: lgm.models.gan.Discriminator
+          init_args:
+            config:
+              input_shape: [1, 32, 32]
+              out_dim: 1
+              head_style: "conv"
+              return_all: true
+              body_config:
+                blocks_per_level: [2, 2]
+                level_filters: [32, 64]
+              block_config:
+                norm: "group"
+                norm_groups: 16
+
+    optimization_config:
+      optimizer: 
+        class_path: lgm.optimizers.AdamWConfig
+        init_args:
+          lr: 0.0002
+          betas: [0.9, 0.999]
+          weight_decay: 0.0
+      scheduler: lgm.optimizers.CosineWarmupConfig
+
+data:
+  class_path: lgm.data.ImageDataModule
+  init_args:
+    dataset: "fashion"
+    batch_size: 128
+    num_workers: 2
+    additional_transforms:
+      - lgm.data.UniformDequantize
+
+compile: true
+matmul_high: true
+ckpt_path: null
+weights_only: null
