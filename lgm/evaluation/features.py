@@ -28,6 +28,9 @@ def homemade_features(checkpoint_path: str | Path,
         Tuple with the feature extractor and the classifier head.
     """
     lightning_module = ClassifierTrainingModule.load_from_checkpoint(checkpoint_path)
+    for param in lightning_module.parameters():
+        param.requires_grad = False
+
     extractor = lightning_module.model
     classifier = extractor.head[-1]
     extractor.head[-1] = nn.Identity()
@@ -56,6 +59,9 @@ def official_features(compile: bool = True) -> tuple[nn.Module, nn.Module]:
         Tuple with the feature extractor and the classifier head.
     """
     extractor = inception_v3(weights=Inception_V3_Weights.IMAGENET1K_V1)
+    for param in extractor.parameters():
+        param.requires_grad = False
+
     classifier = extractor.fc
     extractor.fc = nn.Identity()
 
