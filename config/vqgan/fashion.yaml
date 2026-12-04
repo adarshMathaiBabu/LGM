@@ -12,7 +12,7 @@ trainer:
     # you can also overwrite the "version:" field if you don't like the default numbering
     init_args:
       save_dir: "lightning_logs/vqgan/fashion"
-      name: "no_gan"
+      name: "with_gan"
       default_hp_metric: false
 
   # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
@@ -86,7 +86,7 @@ model:
   init_args:
     beta: 5.
     scale_multiplier: 256
-    gan_loss_scale: 0.
+    gan_loss_scale: 10.
     feature_matching: 10.
     # CRITICAL actual model architecture is here
     model:
@@ -117,21 +117,20 @@ model:
                 codebook_size: 256
                 gamma: 0.99
                 reset_inform: true
-        # CRITICAL remove the null here and uncomment the lines below to add a GAN loss
-        discriminator: null
-          #class_path: lgm.models.gan.Discriminator
-          #init_args:
-          #  config:
-          #    input_shape: [1, 32, 32]
-          #    out_dim: 1
-          #    head_style: "conv"
-          #    return_all: true
-          #    body_config:
-          #      blocks_per_level: [2, 2]
-          #      level_filters: [32, 64]
-          #    block_config:
-          #      norm: "group"
-          #      norm_groups: 16
+        discriminator:
+          class_path: lgm.models.gan.Discriminator
+          init_args:
+            config:
+              input_shape: [1, 32, 32]
+              out_dim: 1
+              head_style: "conv"
+              return_all: true
+              body_config:
+                blocks_per_level: [2, 2]
+                level_filters: [32, 64]
+              block_config:
+                norm: "group"
+                norm_groups: 16
 
     # CRITICAL optimizer configuration
     optimization_config:
