@@ -27,10 +27,6 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
     codebook entries. This prevents them from escaping arbitrarily far, and is important to combat
     issues that can arise due to the quantization error between actual encoder outputs and codebook
     entries, which is "lost" by the straight-through estimator.
-
-    Crucially, we optionally add a GAN discriminator as additional signal for the autoencoder. This
-    is why in the code below, we sometimes refer to "g" in variable names etc -- we actually mean
-    the autoencoder by that!
     """
     @override
     def __init__(self,
@@ -81,10 +77,12 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
         optimizer = self.optimizers()
         scheduler = self.lr_schedulers()
         optimizer.zero_grad()
-        raise NotImplementedError("Can you check back to GANTrainingModuleParallel to see how we "
-            "should update the model parameters? Note that the VQVAE takes the role of the "
-            "'generator' here, and the discriminator should only be updated if gan_loss_scale is "
-            "larger than 0!")
+        if self.gan_loss_scale > 0:
+            self.manual_backward(d_loss, inputs=list(self.model.discriminator.parameters()),
+                                 retain_graph=True)
+        self.manual_backward(g_loss, inputs=list(self.model.vqvae.parameters()))
+        optimizer.step()
+        scheduler.step()
 
     @override
     def core_step(self,
@@ -103,10 +101,7 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
         input_batch, _ = batch
         output_batch, reconstruction_loss, commitment_loss = self.core_step_vqvae(input_batch)
 
-        raise NotImplementedError("What is the loss for the VQVAE? You should combine the "
-            "reconstruction and commitment losses in the correct way. Note that there is NO "
-            "codebook loss, as we handle updating the codebook via moving averages.")
-        vae_loss = None
+        vae_loss = reconstruction_loss + self.beta * commitment_loss
         gan_metrics, d_loss, g_loss = self.core_step_gan(input_batch, output_batch)
         total_g_loss = vae_loss + self.gan_loss_scale * g_loss
 
@@ -153,16 +148,8 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
         This is especially important to alleviate issues caused by inaccurate gradients due to
         quantization.
         """
-        raise NotImplementedError("We seem to have some commitment issues here, could you "
-            "implement that loss as well? NOTE that the gradients should only go into the encoder "
-            "outputs, *not* into the quantizations! That, is the quantization should be "
-            "'detached' from the process...")
-        # IMPORTANT be mindful of which axes to sum and average over.
-        # we recommend using sum_except to sum over all axes except the batch, and then mean() to
-        # to average over the batch. this stays consistent with the reconstruction loss. if you
-        # just use mean() directly to average over *all* dimensions, you would have to compensate
-        # with a much larger weight on the commitment loss (beta)
-        return None
+        return sum_except((encodings - quantized.detach())**2).mean()
+        #return ((encodings - quantized.detach())**2).mean()
 
     def core_step_gan(self,
                       input_batch: DataBatchFloat,
@@ -170,10 +157,7 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
         """Core step for the GAN part."""
         if self.gan_loss_scale > 0.:
             generated_batch = self.model.vqvae.expected_value(reconstruction_batch)
-            raise NotImplementedError("Implement the GAN core step! You should check back in the" \
-                "lgm.models.gan.training module, there may be some helpful 'generic' step "
-                "function... This should be a one-liner!")
-            return None
+            return self.core_step_generic(input_batch, generated_batch)
         else:
             return ({"discriminator_loss": torch.tensor(0.),
                      "generator_loss": torch.tensor(0.),

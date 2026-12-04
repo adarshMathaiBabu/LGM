@@ -102,8 +102,6 @@ class VectorQuantizer(nn.Module):
         if not self.initialized:
             self.init_k_means(encodings_flat)
 
-        raise ValueError("Question! Check the squared_distances function. Can you describe how "
-            "this computes distances? It looks kinda weird...")
         distances = squared_distances(encodings_flat, self.codebook)
         closest_indices = torch.argmin(distances, dim=1)
         closest_indices_image = closest_indices.view(-1, *encodings.shape[2:])
@@ -113,8 +111,6 @@ class VectorQuantizer(nn.Module):
         if self.training:
             self.update(encodings_flat, closest_indices)
 
-        raise ValueError("Question! How do you think this achieves so-called straight-through "
-            "estimation?")
         ste = encodings + (quantized - encodings).detach()
         if return_indices:
             return ste, closest_indices_image
@@ -132,8 +128,6 @@ class VectorQuantizer(nn.Module):
             indices: **Flattened** codebook indices corresponding to `encodings_flat` -- must be a
                 vector with the same number of entries as the first dimension of `encodings_flat`.
         """
-        raise ValueError("Question (somewhat advanced)! Can you describe in your own words what "
-            "this function does?")
         with torch.no_grad():
             flat_indices_oh = torch.nn.functional.one_hot(
                 indices_flat, num_classes=self.codebook_size).to(torch.float32)
@@ -154,7 +148,6 @@ class VectorQuantizer(nn.Module):
                      encodings_flat: TabularBatchFloat):
         """Initialize codebook through k-means clustering a batch of encoder outputs."""
         print("Initializing codebook with K-Means!")
-        raise ValueError("Question! Why do you think this might be necessary?")
         mean_vectors, assignments = kmeans2(encodings_flat.detach().cpu().numpy().astype(np.float32),
                                             self.codebook_size,
                                             minit="points")
@@ -183,9 +176,6 @@ class VectorQuantizer(nn.Module):
             replacement_candidates: Batch of unquantized flattened encoder outputs. New values for
                 codebook entries that should be reset are randomly picked from these.
         """
-        raise ValueError("Question! Why do we need this reset function? Why can't the model just "
-                         "figure out that using more vectors is more good?")
-
         replacement_candidates = channels_first_to_last(replacement_candidates).reshape(-1, self.embedding_dim)
         reset_indices = torch.nonzero(self.n_averages < self.reset_threshold * self.reset_multiplier)[:, 0]
         if reset_indices.shape[0] > 0:
