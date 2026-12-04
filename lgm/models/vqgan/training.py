@@ -27,6 +27,10 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
     codebook entries. This prevents them from escaping arbitrarily far, and is important to combat
     issues that can arise due to the quantization error between actual encoder outputs and codebook
     entries, which is "lost" by the straight-through estimator.
+
+    Crucially, we optionally add a GAN discriminator as additional signal for the autoencoder. This
+    is why in the code below, we sometimes refer to "g" in variable names etc -- we actually mean
+    the autoencoder by that!
     """
     @override
     def __init__(self,
@@ -149,7 +153,6 @@ class VQGANTrainingModule(AETrainingModuleBase[VQGAN], GANTrainingModuleParallel
         quantization.
         """
         return sum_except((encodings - quantized.detach())**2).mean()
-        #return ((encodings - quantized.detach())**2).mean()
 
     def core_step_gan(self,
                       input_batch: DataBatchFloat,
