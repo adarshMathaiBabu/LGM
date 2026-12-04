@@ -169,7 +169,7 @@ class FeatureEvaluation:
                                                          inversion_fn)
 
         try:
-            fid_score = fid_with_features(real_features, generated_features)
+            fid_score = fid_with_features(real_features, generated_features).item()
         except torch.linalg.LinAlgError:
             fid_score = float("nan")
         metrics = {"fid": fid_score}
@@ -189,7 +189,7 @@ class FeatureEvaluation:
                                                             generated_features,
                                                             batch_size=self.batch_size,
                                                             use_tqdm=self.use_tqdm)
-            metrics["inception_score"] = inception_score
+            metrics["inception_score"] = inception_score.item()
         return metrics
 
 
