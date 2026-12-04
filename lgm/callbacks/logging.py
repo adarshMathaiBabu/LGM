@@ -45,24 +45,28 @@ class FitInfo(Callback):
         rank_zero_info("\n===================================================================")
         rank_zero_info("FitInfo callback output here:\n")
         rank_zero_info(f"Shape/dtype of input batch [N, C, ...]: {inputs.shape}, {inputs.dtype}")
-        rank_zero_info(f"Min/max pixel values in input batch: {inputs.min().item():.3g}, "
-                       f"{inputs.max().item():.3g}")
-        rank_zero_info(f"Median/mean/standard deviation of values in input batch: "
-                       f"{torch.median(inputs)}, {inputs.mean()}, {torch.std(inputs)}")
-        rank_zero_info(f"Shape/dtype of target batch: {targets.shape}, {targets.dtype}")
+        try:
+            rank_zero_info(f"Min/max pixel values in input batch: {inputs.min().item():.3g}, "
+                        f"{inputs.max().item():.3g}")
+            rank_zero_info(f"Median/mean/standard deviation of values in input batch: "
+                        f"{torch.median(inputs)}, {inputs.mean()}, {torch.std(inputs)}")
+            rank_zero_info(f"Shape/dtype of target batch: {targets.shape}, {targets.dtype}")
 
-        if isinstance(trainer.logger, TensorBoardLogger):
-            plotter = ImagePlotter(image_size=self.image_size,
-                                   transform=trainer.datamodule.normalizer.invert,
-                                   colormap=self.colormap,
-                                   tight_layout=True,
-                                   writer=trainer.logger.experiment)
-            plotter.image_grid(inputs[:self.n_cols * self.n_rows],
-                               title="Training dataset examples",
-                               n_rows=self.n_rows,
-                               n_cols=self.n_cols,
-                               epoch_ind=0,
-                               suppress_plots=True)
+            if isinstance(trainer.logger, TensorBoardLogger):
+                plotter = ImagePlotter(image_size=self.image_size,
+                                      transform=trainer.datamodule.normalizer.invert,
+                                      colormap=self.colormap,
+                                      tight_layout=True,
+                                      writer=trainer.logger.experiment)
+                plotter.image_grid(inputs[:self.n_cols * self.n_rows],
+                                  title="Training dataset examples",
+                                  n_rows=self.n_rows,
+                                  n_cols=self.n_cols,
+                                  epoch_ind=0,
+                                  suppress_plots=True)
+        except:  # UGH
+            rank_zero_info("Data statistics & plot failed. This is expected in case you are using "
+                "CodeDataModule!")
         
         n_train_steps = trainer.estimated_stepping_batches
         rank_zero_info(f"\nTotal training steps: {n_train_steps:,d}")

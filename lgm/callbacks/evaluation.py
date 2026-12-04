@@ -4,6 +4,7 @@ from typing import override
 
 from lightning import Callback, LightningModule, Trainer
 
+from lgm.data import CodeDataModule
 from lgm.evaluation import FeatureEvaluation, homemade_features, official_features
 
 
@@ -85,7 +86,10 @@ class GenerativeMetrics(Callback):
             return
 
         if self.evaluator.dataloader is None:
-            self.evaluator.inject_dataloader(trainer.datamodule.val_dataloader())
+            if isinstance(trainer.datamodule, CodeDataModule):
+                self.evaluator.inject_dataloader(trainer.datamodule.image_data.val_dataloader())
+            else:
+                self.evaluator.inject_dataloader(trainer.datamodule.val_dataloader())
         inversion = trainer.datamodule.normalizer.invert
         metrics = self.evaluator.evaluate(pl_module.generate, self.n_samples, inversion)
         pl_module.log_metrics("val", metrics)

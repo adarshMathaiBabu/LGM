@@ -7,7 +7,7 @@ from torch import nn
 
 from lgm.ops import sum_except
 from lgm.types import (DataBatchFloat, DataFloat, DataTransform, LabelBatch, ScalarFloat,
-                       TabularBatchFloat)
+                       SequenceBatchFloat, TabularBatchFloat)
 
 
 def count_parameters(model: nn.Module) -> int:
@@ -112,8 +112,9 @@ def rescale_likelihood(negative_log_p: ScalarFloat,
     return nll
 
 
-def accuracy(outputs: TabularBatchFloat,
-             labels: LabelBatch) -> ScalarFloat:
+def accuracy(outputs: TabularBatchFloat | SequenceBatchFloat,
+             labels: LabelBatch,
+             sequence: bool = False) -> ScalarFloat:
     """Accuracy for multiclass (softmax) classification.
 
     Only intended for typical multiclass settings, i.e. softmax classifiers. **Does not work for
@@ -129,24 +130,27 @@ def accuracy(outputs: TabularBatchFloat,
     Returns:
         Scalar accuracy.
     """
-    return top_k_accuracy(outputs, labels, k=1)
+    return top_k_accuracy(outputs, labels, k=1, sequence=sequence)
 
 
-def top_k_accuracy(outputs: TabularBatchFloat,
+def top_k_accuracy(outputs: TabularBatchFloat | SequenceBatchFloat,
                    labels: LabelBatch,
-                   k: int) -> ScalarFloat:
+                   k: int,
+                   sequence: bool = False) -> ScalarFloat:
     """Top-k accuracy. Counts a hit if one of the k largest outputs matches the label.
     
     Parameters:
         outputs: See `accuracy()`.
         labels: See `accuracy()`.
         k: It's the k in top-k!
+        sequence: If `True`, we assume sequence data, i.e. `(batch x time)` index labels, or with a
+            third dimension in case of one-hot/soft labels.
 
     Returns:
         Scalar top-k accuracy.
     """
     top_k_predictions = torch.topk(outputs, k, dim=1, sorted=False).indices
-    if labels.ndim == 2:
+    if (sequence and labels.ndim == 3) or (not sequence and labels.ndim == 2):
         labels = labels.argmax(dim=1)
     labels = labels[:, None]
     matches = torch.any(labels == top_k_predictions, dim=1)
