@@ -5,6 +5,7 @@ See parent module docs (`lgm.callbacks`) for usage recommendations.
 from __future__ import annotations
 
 import os
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import ClassVar, override
 
@@ -12,13 +13,14 @@ import torch
 from lightning import Callback, LightningModule, Trainer
 from matplotlib import pyplot as plt
 
+from lgm.data import CodeDataModule, ImageDataModule
 from lgm.models.autoencoder import AETrainingModule
 from lgm.ops import interleave
 from lgm.types import Number
 from lgm.visualization import ImagePlotter
 
 
-class ImageGrid(Callback):
+class ImageGrid(Callback, ABC):
     """Base class for callbacks regularly saving plots of image grids."""
     name: ClassVar[str] = ""
 
@@ -67,6 +69,35 @@ class ImageGrid(Callback):
                                     tight_layout=True,
                                     writer=trainer.logger.experiment)
 
+        self.core(trainer, pl_module)
+
+    def on_validation_epoch_end(self,
+                                trainer: Trainer,
+                                pl_module: LightningModule):
+        epoch = trainer.current_epoch
+        if (epoch + 1) % self.every_n_epochs != 0 or not trainer.is_global_zero:
+            return
+
+        self.core(trainer, pl_module)
+        
+    def plot(self,
+             inputs,
+             title: str,
+             subtitles,
+             epoch_ind,
+             trainer):
+        figure = self.plotter.image_grid(inputs,
+                                            title=title,
+                                            subtitles=subtitles,
+                                            n_rows=self.n_rows,
+                                            epoch_ind=epoch_ind,
+                                            suppress_plots=True)
+        self.save_figure(figure, trainer, epoch_ind)
+
+    @abstractmethod
+    def core(self):
+        ...
+
 
 class ReconstructionLogging(ImageGrid):
     """Regularly creates plots showing reconstructed image examples.
@@ -98,22 +129,14 @@ class ReconstructionLogging(ImageGrid):
         self.examples = None
 
     @override
-    def on_train_epoch_start(self,
-                             trainer: Trainer,
-                             pl_module: AETrainingModule):
-        """Called at the start of each epoch. Compute reconstructions and store them.
-        
-        We use `on_train_epoch_start` because this results in reconstructions plotted before any
-        training has happened (before the very first epoch). This can be informative to see any
-        architectural biases in the model: Are the reconstructions just blank images? Smooth? Noisy?
+    def core(self,
+             trainer: Trainer,
+             pl_module: AETrainingModule):
+        """Compute reconstructions and store them.
 
         We grab the first batch of the validation dataloader to have some inputs to reconstruct. The
         same batch is used throughout.
         """
-        epoch = trainer.current_epoch
-        if epoch % self.every_n_epochs != 0 or not trainer.is_global_zero:
-            return
-
         if trainer.is_global_zero and self.examples is None:
             batch, labels  = next(iter(trainer.datamodule.val_dataloader()))
             self.examples = batch[:self.n_rows**2 // 2].to(pl_module.device)
@@ -124,7 +147,7 @@ class ReconstructionLogging(ImageGrid):
         pl_module.eval()
         with torch.inference_mode():
             if self.conditional:
-                reconstructions = pl_module(self.examples, conditioning=self.labels, map_to_expected=True)
+                reconstructions = pl_module(self.examples, self.labels, map_to_expected=True)
             else:
                 reconstructions = pl_module(self.examples, map_to_expected=True)
         if was_training:
@@ -133,13 +156,11 @@ class ReconstructionLogging(ImageGrid):
         alternating = interleave(self.examples, reconstructions)
         subtitles = ["Original", "Reconstruction"] * (self.n_rows // 2)
         subtitles = subtitles + [""] * (self.n_rows**2 - self.n_rows)
-        figure = self.plotter.image_grid(alternating,
-                                         title="Reconstruction Examples",
-                                         subtitles=subtitles,
-                                         n_rows=self.n_rows,
-                                         epoch_ind=epoch,
-                                         suppress_plots=True)
-        self.save_figure(figure, trainer, epoch)
+        self.plot(alternating,
+                  title="Reconstruction Examples",
+                  subtitles=subtitles,
+                  epoch_ind=trainer.current_epoch,
+                  trainer=trainer)
 
 
 class GenerationLogging(ImageGrid):
@@ -173,19 +194,10 @@ class GenerationLogging(ImageGrid):
         self.conditional = conditional
 
     @override
-    def on_train_epoch_start(self,
-                             trainer: Trainer,
-                             pl_module: LightningModule):
-        """Called at the start of each epoch. Create generations and store them.
-        
-        We use `on_train_epoch_start` because this results in generations plotted before any
-        training has happened. This can be informative to see any architectural biases in the model:
-        Are the generations just blank images? Smooth? Noisy?
-        """
-        epoch = trainer.current_epoch
-        if epoch % self.every_n_epochs != 0 or not trainer.is_global_zero:
-            return
-
+    def core(self,
+             trainer: Trainer,
+             pl_module: LightningModule):
+        """Create generations and store them."""
         # must make sure to go into eval mode and then back to training if we were in there
         # also stores seed to restore later
         was_training = pl_module.training
@@ -214,12 +226,11 @@ class GenerationLogging(ImageGrid):
         if was_training:
             pl_module.train()
 
-        figure = self.plotter.image_grid(generated,
-                                         title="Generation Examples",
-                                         n_rows=self.n_rows,
-                                         epoch_ind=epoch,
-                                         suppress_plots=True)
-        self.save_figure(figure, trainer, epoch)
+        self.plot(generated,
+                  title="Generation Examples",
+                  subtitles=None,
+                  epoch_ind=trainer.current_epoch,
+                  trainer=trainer)
 
 
 class ClassificationLogging(ImageGrid):
@@ -240,21 +251,14 @@ class ClassificationLogging(ImageGrid):
         self.example_labels = None
 
     @override
-    def on_train_epoch_start(self,
-                             trainer: Trainer,
-                             pl_module: LightningModule):
-        """Called at the start of each epoch. Compute classifications and store them.
-        
-        We use on_train_epoch_start mainly for consistency with `ReconstructionLogging` and
-        `ClassificationLogging`.
+    def core(self,
+             trainer: Trainer,
+             pl_module: LightningModule):
+        """Compute classifications and store them.
 
         We grab the first batch of the validation dataloader to have some inputs to classify. The
         same batch is used throughout.
         """
-        epoch = trainer.current_epoch
-        if epoch % self.every_n_epochs != 0 or not trainer.is_global_zero:
-            return
-
         if trainer.is_global_zero and self.examples is None:
             batch, labels  = next(iter(trainer.datamodule.val_dataloader()))
             self.examples = batch[:self.n_rows**2].to(pl_module.device)
@@ -280,13 +284,11 @@ class ClassificationLogging(ImageGrid):
             subtitles.append(f"true: {classes[true_here]} pred: {classes[pred_here]}\n"
                              f"prob: {prob_here:.3f}")
 
-        figure = self.plotter.image_grid(self.examples,
-                                         title="Classification Examples",
-                                         n_rows=self.n_rows,
-                                         subtitles=subtitles,
-                                         epoch_ind=epoch,
-                                         suppress_plots=True)
-        self.save_figure(figure, trainer, epoch)
+        self.plot(self.examples,
+                  title="Classification Examples",
+                  subtitles=subtitles,
+                  epoch_ind=trainer.current_epoch,
+                  trainer=trainer)
 
 
 @dataclass(frozen=True)

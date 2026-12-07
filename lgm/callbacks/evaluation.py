@@ -80,9 +80,11 @@ class GenerativeMetrics(Callback):
                                 pl_module: LightningModule):
         """Called after each validation epoch. Perform the validation and log results."""
         epoch = trainer.current_epoch
-        if epoch % self.every_n_epochs != 0 or not trainer.is_global_zero:
+        if ((trainer.sanity_checking
+             or (epoch + 1) % self.every_n_epochs != 0)
+            and not (self.call_on_first and epoch == 0)):
             return
-        if epoch == 0 and not self.call_on_first:
+        if not trainer.is_global_zero:
             return
 
         if self.evaluator.dataloader is None:
@@ -91,5 +93,12 @@ class GenerativeMetrics(Callback):
             else:
                 self.evaluator.inject_dataloader(trainer.datamodule.val_dataloader())
         inversion = trainer.datamodule.normalizer.invert
+
+        was_training = pl_module.training
+        pl_module.eval()
+
         metrics = self.evaluator.evaluate(pl_module.generate, self.n_samples, inversion)
         pl_module.log_metrics("val", metrics)
+
+        if was_training:
+            pl_module.train()
