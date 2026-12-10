@@ -29,10 +29,7 @@ class LARP(nn.Module):
         """
         super().__init__()
         self.autoregressor = autoregressor
-        raise NotImplementedError("Argh! How do I load checkpoints again? We've ben doing this a "
-            "lot in our notebooks... Note that besides the name of the vqvae_path parameter, it "
-            "should of course be a VQ*GAN* checkpoint!")
-        vqgan = None
+        vqgan = VQGANTrainingModule.load_from_checkpoint(vqvae_path)
         self.vqvae = vqgan.model.vqvae.eval()
         for param in self.vqvae.parameters():
             param.requires_grad = False
@@ -52,15 +49,9 @@ class LARP(nn.Module):
                                                    temperature=temperature,
                                                    top_k=top_k)
         code_indices = code_indices.view(-1, *self.latent_image_shape)
-        raise NotImplementedError("How do we turn the indices back into actual codes? The "
-            "VectorQuantizer class we built last time should have a useful function for just that "
-            "purpose!")
-        codes = None
+        codes = self.vqvae.quantizer.codebook_lookup(code_indices)
         codes = channels_last_to_first(codes)
-        raise NotImplementedError("And how to turn the codes back into proper data (e.g. images)? "
-            "I suppose we'll need the decoder of the VQVAE. Don't forget the expected_value stuff, "
-            "see last week's VQVAE forward() function!")
-        return None
+        return self.vqvae.expected_value(self.vqvae.decoder(codes))
 
 
 class ARTransformer(nn.Module):
@@ -108,16 +99,10 @@ class ARTransformer(nn.Module):
         self.output_layer = nn.Linear(d_model, n_outputs)
         self.body.apply(init_transformer)
         self.sequence_length = sequence_length
-        raise ValueError("Pointless crash! Just a reminder here that if you need a refresher on "
-            "any of the Transformer components (embeddings, positional encodings, self-attention "
-            "etc.), now would be a good time. :) Else you will probably not understand what this "
-            "model is even doing.")
 
     def forward(self,
                 inputs: SequenceBatchIndex,
                 attention_dropout: float = 0.) -> SequenceBatchFloatChannelsLast:
-        raise ValueError("Question! What is the role of the mask variable here? What happens when "
-            "we don't use it?")
         mask = nn.Transformer.generate_square_subsequent_mask(inputs.shape[1], device=inputs.device)
         if attention_dropout > 0. and self.training:
             random_values = torch.rand_like(mask)
@@ -176,15 +161,12 @@ class ARTransformer(nn.Module):
             else:
                 next_logits /= temperature
                 if top_k is not None:
-                    raise ValueError("Question! Can you understand and/or explain these lines of "
-                        "code in your own words? Only three lines, but they're quite dense!")
                     top_k_logits, top_k_indices = torch.topk(next_logits, k=top_k, sorted=False)
                     top_k_choice = torch.distributions.Categorical(logits=top_k_logits).sample()
                     random_draw = torch.gather(top_k_indices[:, 0], 1, top_k_choice)
                 else:
                     random_draw = torch.distributions.Categorical(logits=next_logits).sample()
             previous_token = torch.cat((previous_token, random_draw), axis=1)
-        raise ValueError("Question! Why are we indexing [1:] in the second axis?")
         return previous_token[:, 1:]
 
 

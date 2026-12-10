@@ -46,11 +46,7 @@ class LARPTrainingModule(TrainingModuleBase[LARP]):
         super().__init__(model=model,
                          optimization_config=optimization_config)
         self.encode_on_the_fly = encode_on_the_fly
-        raise NotImplementedError("What is the correct loss function again? Recall that our model "
-            "has to predict what the next codebook vector should be, and it only has to say *which "
-            "one*, not produce the actual vector. So this is effectively a classification problem! "
-            "What's the typical loss for classification tasks?")
-        self.loss_fn = None
+        self.loss_fn = nn.CrossEntropyLoss(label_smoothing=label_smoothing)
         self.attention_dropout = attention_dropout
         self.accuracy_k = [accuracy_k] if isinstance(accuracy_k, int) else accuracy_k
 
@@ -72,10 +68,8 @@ class LARPTrainingModule(TrainingModuleBase[LARP]):
             self.model.vqvae.eval()
             with torch.no_grad():
                 input_batch = self.model.vqvae.enquantize(input_batch)
-
-        raise NotImplementedError("The Transformer model requires data to be a sequence! So you "
-            "should reshape our 'code images' from (b x h x w) to (b x t) where t = h*w.")
-        input_batch = None
+        
+        input_batch = input_batch.view(input_batch.shape[0], -1)
         # use -1 for start token, but internally the AR model will +1 all indices, so it will be 0
         # also we get rid of the final token, since it doesn't predict anything after
         with_start_token = torch.cat((-1*torch.ones(input_batch.shape[0], 1,
@@ -83,10 +77,8 @@ class LARPTrainingModule(TrainingModuleBase[LARP]):
                                       input_batch[:, :-1]), dim=1)
 
         predictions = self.model.autoregressor(with_start_token, self.attention_dropout)
-        # for some reason the loss function you should choose requires channels_first format for
-        # predictions
         predictions = channels_last_to_first(predictions)
-        unnamed_loss = self.loss_fn(predictions, input_batch)
+        cross_entropy = self.loss_fn(predictions, input_batch)
 
         accuracies = {}
         for k in self.accuracy_k:
@@ -94,10 +86,8 @@ class LARPTrainingModule(TrainingModuleBase[LARP]):
                                                              input_batch,
                                                              k,
                                                              sequence=True)
-        raise ValueError("Please remember to give the metric a proper name after you have chosen "
-            "a loss function. :) Else it will be very sad.")
-        self.log_metrics(tag, {"unnamed_loss": unnamed_loss} | accuracies)
-        return unnamed_loss
+        self.log_metrics(tag, {"cross_entropy": cross_entropy} | accuracies)
+        return cross_entropy
 
     @override
     def train(self,
