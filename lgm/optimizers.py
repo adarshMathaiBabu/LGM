@@ -120,8 +120,8 @@ class CosineLRWarmup(torch.optim.lr_scheduler.SequentialLR):
                 our purposes in Lightning, it's most likely steps, not epochs.
             warmup: Proportion of training that should be spent on warmup.
         """
-        self.warmup_steps = int(n_steps * warmup)
-        self.decay_steps = n_steps - self.warmup_steps
+        self.warmup_steps = max(int(n_steps * warmup), 1)
+        self.decay_steps = max(n_steps - self.warmup_steps, 1)
         self.total_steps = n_steps
 
         warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
