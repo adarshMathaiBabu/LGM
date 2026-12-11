@@ -13,8 +13,8 @@ import torch
 from lightning import Callback, LightningModule, Trainer
 from matplotlib import pyplot as plt
 
-from lgm.data import CodeDataModule, ImageDataModule
 from lgm.models.autoencoder import AETrainingModule
+from lgm.models.flow import GlowFlow
 from lgm.ops import interleave
 from lgm.types import Number
 from lgm.visualization import ImagePlotter
@@ -69,7 +69,9 @@ class ImageGrid(Callback, ABC):
                                     tight_layout=True,
                                     writer=trainer.logger.experiment)
 
-        self.core(trainer, pl_module)
+        if not isinstance(pl_module.model, GlowFlow):
+            # HACK
+            self.core(trainer, pl_module)
 
     def on_validation_epoch_end(self,
                                 trainer: Trainer,
