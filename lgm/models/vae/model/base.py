@@ -134,6 +134,7 @@ class VAE(Autoencoder):
         return sum_except(posterior_distribution.log_prob(posterior_samples)
                           - self.prior.log_prob(posterior_samples)).mean()
 
+    @torch.inference_mode
     def generate(self, 
                  n_samples: int | None = None,
                  conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:

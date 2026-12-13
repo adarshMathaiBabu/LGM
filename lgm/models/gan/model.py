@@ -9,6 +9,7 @@ We also have a `GAN` class that simply acts as a wrapper handling a generator an
 This means we can pass a single `model` object to the lightning module, and so we can re-use our
 `TrainingModuleBase` yet again.
 """
+import torch
 from torch import nn
 from torch.distributions import Distribution
 
@@ -39,6 +40,7 @@ class Generator(DecoderNet):
         super().__init__(config)
         self.noise_distribution = noise_distribution
 
+    @torch.inference_mode
     def generate(self,
                  n_samples: int) -> DataBatchFloat:
         return self(self.sample_noise(n_samples))

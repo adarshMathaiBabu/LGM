@@ -144,6 +144,7 @@ class VectorQuantizer(nn.Module):
             if self.reset_frequency is not None and not self.reset_count % self.reset_frequency:
                 self.reset_unused(encodings_flat)
 
+    @torch._dynamo.disable
     def init_k_means(self,
                      encodings_flat: TabularBatchFloat):
         """Initialize codebook through k-means clustering a batch of encoder outputs."""

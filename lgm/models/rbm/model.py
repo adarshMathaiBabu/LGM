@@ -65,6 +65,7 @@ class RBM(nn.Module):
         """
         return nn.functional.sigmoid(hidden @ self.w_v_to_h.T + self.bias_v)
 
+    @torch.inference_mode
     def generate(self,
                  n_samples: int,
                  chain_length: int | None = None,
