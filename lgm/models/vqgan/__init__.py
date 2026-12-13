@@ -19,5 +19,6 @@ L1 loss + PatchGAN combo: https://arxiv.org/abs/1611.07004
 Residual VQ: https://ieeexplore.ieee.org/document/9625818
 """
 from .model import VQVAE, VQGAN
+from .residual import ResidualVQ
 from .training import VQGANTrainingModule
 from .vq import VectorQuantizer

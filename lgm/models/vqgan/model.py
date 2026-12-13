@@ -7,6 +7,7 @@ from lgm.layers import EncoderDecoderConfig
 from lgm.models.autoencoder import Autoencoder, Likelihood
 from lgm.models.gan import Discriminator, GAN
 from lgm.types import DataBatchFloat, DataBatchIndex
+from .residual import ResidualVQ
 from .vq import VectorQuantizer
 
 
@@ -15,7 +16,7 @@ class VQVAE(Autoencoder):
     def __init__(self,
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
-                 quantizer: VectorQuantizer):
+                 quantizer: VectorQuantizer | ResidualVQ):
         """Vector-quantized autoencoder.
 
         Parameters:

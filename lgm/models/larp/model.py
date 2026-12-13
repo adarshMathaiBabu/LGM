@@ -113,6 +113,7 @@ class ARTransformer(nn.Module):
         state = self.body(pos_enc, mask=mask)
         return self.output_layer(state)
     
+    @torch.inference_mode
     def generate(self,
                  n_samples: int | None,
                  prompt: SequenceBatchIndex | None = None,
