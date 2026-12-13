@@ -115,8 +115,8 @@ BroadcastDataBatchFloatChannelsLast = TypeVar("BroadcastDataBatchFloatChannelsLa
 ## LABELS
 # either a single index, or a vector (soft labels)
 # NOT ROBUST to e.g. multi-label setup
-Label = TypeVar("Label", ScalarIndex, VectorChannelFloat)
-LabelBatch = TypeVar("LabelBatch", VectorBatchIndex, TabularBatchFloat)
+Label = TypeVar("Label", ScalarIndex, VectorChannelFloat, SequenceIndex)
+LabelBatch = TypeVar("LabelBatch", VectorBatchIndex, TabularBatchFloat, SequenceBatchIndex)
 
 DataTransform: TypeAlias = Callable[[DataBatchFloat], DataBatchFloat]
 ImageTransform: TypeAlias = Callable[[ImageBatchFloat], ImageBatchFloat]

@@ -321,6 +321,7 @@ class GaussianLearnedSigma(GaussianFixedSigma):
             sigma = math.sqrt(0.5)
         if sigma <= 0.:
             raise ValueError("sigma must be positive.")
+        # TODO should guard against sigma becoming 0 or negative
         self.sigma = nn.Parameter(torch.tensor(sigma))
 
 

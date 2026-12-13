@@ -5,7 +5,7 @@ trainer:
   devices: auto
   num_nodes: 1
   # CRITICAL here is where you set mixed precision!! try "16-mixed"
-  precision: null
+  precision: "16-mixed"
   logger:
     class_path: lightning.pytorch.loggers.TensorBoardLogger
     # CRITICAL set a proper directory and name

@@ -122,8 +122,8 @@ model:
             blocks_per_level: [2, 2, 2, 1]
             level_filters: [32, 64, 128, 256]
           # using default block config. if you want to change it, uncomment and add parameter values
-          block_config:
-            depthwise: true  # for example
+          #block_config:
+            #depthwise: true  # for example
 
     # CRITICAL optimizer configuration
     optimization_config:
