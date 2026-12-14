@@ -4,7 +4,7 @@ from typing import override
 import torch
 from lightning import Callback, LightningModule, Trainer
 from lightning.pytorch.loggers import TensorBoardLogger
-from lightning.pytorch.utilities import rank_zero_info
+from lightning.pytorch.utilities import rank_zero_info, rank_zero_warn
 
 from lgm.types import Number
 from lgm.visualization import ImagePlotter
@@ -88,13 +88,18 @@ class HyperParamLogger(Callback):
             ValueError: If `trainer.logger` is not a `TensorBoadLogger`.
         """
         if not isinstance(trainer.logger, TensorBoardLogger):
-            raise ValueError(f"HyperParamLogger only works for TensorBoardLogger, but got "
-                             f"{trainer.logger}")
+            rank_zero_warn(f"HyperParamLogger only works for TensorBoardLogger, but got "
+                           f"{trainer.logger}. Callback will be skipped!")
+            self.active = False
+        else:
+            self.active = True
 
     @override
     def on_fit_end(self,
                    trainer: Trainer,
                    pl_module: LightningModule):
+        if not self.active:
+            return
         trainer.logger.log_hyperparams(params=pl_module.hparams,
                                        metrics={f"final_{name}": float(value)
                                                 for name, value in trainer.callback_metrics.items()

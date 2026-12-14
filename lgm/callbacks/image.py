@@ -11,6 +11,7 @@ from typing import ClassVar, override
 
 import torch
 from lightning import Callback, LightningModule, Trainer
+from lightning.pytorch.utilities import rank_zero_warn
 from matplotlib import pyplot as plt
 
 from lgm.models.autoencoder import AETrainingModule
@@ -63,11 +64,18 @@ class ImageGrid(Callback, ABC):
     def on_fit_start(self,
                      trainer: Trainer,
                      pl_module: LightningModule):
+        try:
+            writer = trainer.logger.experiment
+        except AttributeError:
+            writer = None
+            rank_zero_warn("Logger does not seem to be TensorboardLogger. {} will not write "
+                "figures to Tensorboard! They will still be written to disk.")
+
         self.plotter = ImagePlotter(image_size=self.image_size,
                                     transform=trainer.datamodule.normalizer.invert,
                                     colormap=self.colormap,
                                     tight_layout=True,
-                                    writer=trainer.logger.experiment)
+                                    writer=writer)
 
         if not isinstance(pl_module.model, GlowFlow):
             # HACK
@@ -79,7 +87,6 @@ class ImageGrid(Callback, ABC):
         epoch = trainer.current_epoch
         if (epoch + 1) % self.every_n_epochs != 0 or not trainer.is_global_zero:
             return
-
         self.core(trainer, pl_module)
         
     def plot(self,
