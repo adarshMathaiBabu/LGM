@@ -52,10 +52,8 @@ class FlowTrainingModule(TrainingModuleBase[CouplingFlow]):
             Scalar loss for the batch.
         """
         input_batch, _ = batch
-        raise NotImplementedError("How can we compute the negative log likelihood? Maybe the flow "
-            "models have some useful function. Remember, NEGATIVE log likelihood is our loss.")
-
-        loss = None.mean()  # remember batch-axis mean
+        loss = -self.model.log_p(input_batch)
+        loss = loss.mean()
         # convert to bits/dim metric for better comparison between models
         with torch.inference_mode():
             nll = rescale_likelihood(loss,

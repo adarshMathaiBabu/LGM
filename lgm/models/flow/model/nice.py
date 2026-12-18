@@ -46,10 +46,9 @@ class NiceFlow(CouplingFlow):
     def transform_forward(self,
                           x: DataBatchFloat) -> tuple[TabularBatchFloat, VectorBatchFloat]:
         h = x.view(x.shape[0], self.total_dim)  # flatten for MLP
-        raise NotImplementedError("How do we transform data x to latent h? Apply the coupling "
-            "layers and diagonal scaling. Don't forget to apply self.scale_fn to the scaler!")
-
-        h = ...
+        for layer in self.coupling_layers:
+            h = layer(h)
+        h = h * self.scale_fn(self.scaler)
 
         log_determinant = torch.log(self.scale_fn(self.scaler)).sum()
         return h, log_determinant
@@ -57,9 +56,9 @@ class NiceFlow(CouplingFlow):
     @override
     def transform_backward(self,
                            h: TabularBatchFloat) -> DataBatchFloat:
-        raise NotImplementedError("How do we transform latent h to data x? Do everything in "
-            "reverse! FIRST revert the scaling, then run the coupling layers in reverse.")
-        x = ...
+        x = h / self.scale_fn(self.scaler)
+        for layer in reversed(self.coupling_layers):
+            x = layer.transform_backward(x)
         x = x.view(-1, *self.input_shape)
         return x
 
@@ -133,9 +132,12 @@ class NiceLayer(nn.Module):
             transform.
         """
         h1, h2 = self.split_even_odd(h)
-        raise NotImplementedError("How to transform h1 and h2 to get the proper reverse x1 and x2?")
-        x1 = ...
-        x2 = ...
+        if self.transform_part == "two":
+            x1 = h1
+            x2 = h2 - self.shift(h1)
+        else:
+            x2 = h2
+            x1 = h1 - self.shift(h2)
         together = torch.stack([x1, x2], dim=-1)
         return together.view(*h.shape)
     

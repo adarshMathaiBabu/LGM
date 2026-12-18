@@ -104,10 +104,8 @@ class CouplingFlow(nn.Module, ABC):
             Batch-size vector of log probabilities for each data sample.
         """
         back_to_basics, log_determinant = self(inputs)
-        raise NotImplementedError("Oh no, what do we do with the log_determinant again? I forgot. "
-            "I guess we need to combine it with base_prob somehow.")
         base_prob = sum_except(self.base_distribution.log_prob(back_to_basics))
-        return None
+        return base_prob + log_determinant
 
     def generate(self,
                  n_samples: int,
@@ -125,9 +123,7 @@ class CouplingFlow(nn.Module, ABC):
         """
         device = next(self.parameters()).device
         base = self.base_distribution.sample((n_samples, self.total_dim)).to(device) * temperature
-        raise NotImplementedError("How do we apply the Flow model to the simple distribution "
-            "samples? Be careful which direction to use!")
-        return None
+        return self.transform_backward(base)
 
 
 class ScaleFunction(nn.Module, ABC):

@@ -1,24 +1,47 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Train NICE (raw and logit) and Glow. Run this on Colab after mounting Drive
+# and cloning https://github.com/adarshMathaiBabu/LGM
+#
+#   from google.colab import drive
+#   drive.mount("/content/drive")
+#   !git clone https://github.com/adarshMathaiBabu/LGM.git
+#   %cd LGM
+#   !bash run_experiments.sh
+#
+# Default checkpoints (best.ckpt and last.ckpt) and TensorBoard logs are written
+# to /content/drive/MyDrive/LGM/lightning_logs
 
-# this is an EXAMPLE SCRIPT!!
-# adapt to your purpose!
+set -euo pipefail
 
-# this crashes the script in case any command doesn't work
-set -e
+cd "$(dirname "$0")"
 
-# remove this stuff
-echo "ERROR!"
-echo "Please adapt this script to your desired setup before running it! Exiting..."
-exit 1
+DRIVE_ROOT="/content/drive/MyDrive/LGM"
 
-CONFIG="config/vae/fashion.yaml"
+if [[ ! -d "/content/drive/MyDrive" ]]; then
+    echo "Google Drive is not mounted."
+    echo "In a Colab cell, run: from google.colab import drive; drive.mount('/content/drive')"
+    exit 1
+fi
 
-# example to iterate over beta values for VAE
-for beta in 0.25 0.5 1 2 4 8 16
-do
-    echo "Running experiment with beta=${beta}..."
-    python3 train.py fit \
-        --config "$CONFIG" \
-        --model.init_args.beta "$beta" \
-        --trainer.logger.init_args.name "experiment_beta_${beta}"
+mkdir -p \
+    "${DRIVE_ROOT}/lightning_logs/nice/mnist" \
+    "${DRIVE_ROOT}/lightning_logs/glow/fashion"
+
+PYTHON="${PYTHON:-python3}"
+
+configs=(
+    "config/flow/nice_mnist_raw.yaml"
+    "config/flow/nice_mnist_logit.yaml"
+    "config/flow/glow_fashion.yaml"
+)
+
+for config in "${configs[@]}"; do
+    echo
+    echo "========== Starting ${config} =========="
+    echo
+    "${PYTHON}" train.py fit --config "${config}"
 done
+
+echo
+echo "All three runs finished."
+echo "Checkpoints are in ${DRIVE_ROOT}/lightning_logs"
