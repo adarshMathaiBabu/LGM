@@ -48,11 +48,8 @@ Thumbs.db
 *.webp
 *.ckpt
 
-*-checkpoint*
 *.pyc
 *-ubyte
-lightning_logs/*
-
 data/*
 dump/*
 logs/*
