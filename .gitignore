@@ -54,3 +54,6 @@ data/*
 dump/*
 logs/*
 checkpoints/*
+
+
+lightning_logs/*
